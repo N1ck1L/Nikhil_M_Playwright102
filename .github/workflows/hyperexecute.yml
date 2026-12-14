@@ -1,0 +1,30 @@
+name: Run Playwright suite on HyperExecute
+
+# Optional: triggers the HyperExecute job (hyperexecute.yaml) from GitHub Actions
+# instead of a local machine. Requires two repository secrets to be configured
+# under Settings -> Secrets and variables -> Actions:
+#   LT_USERNAME   - TestMu AI (LambdaTest) username
+#   LT_ACCESS_KEY - TestMu AI (LambdaTest) access key
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+jobs:
+  hyperexecute:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download HyperExecute CLI
+        run: |
+          curl -fSL -o hyperexecute https://downloads.lambdatest.com/hyperexecute/linux/hyperexecute
+          chmod +x hyperexecute
+
+      - name: Trigger HyperExecute job
+        env:
+          LT_USERNAME: ${{ secrets.LT_USERNAME }}
+          LT_ACCESS_KEY: ${{ secrets.LT_ACCESS_KEY }}
+        run: |
+          ./hyperexecute --user "$LT_USERNAME" --key "$LT_ACCESS_KEY" --config hyperexecute.yaml

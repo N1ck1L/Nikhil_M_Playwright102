@@ -1,8 +1,10 @@
-# Playwright 101 — Selenium Playground (TestMu AI / LambdaTest)
+# Playwright 102 — Selenium Playground (TestMu AI / LambdaTest / HyperExecute)
 
 Python + Playwright + pytest automation of the TestMu AI Selenium Playground
 (https://www.testmuai.com/selenium-playground/), executed on the TestMu AI
-(formerly LambdaTest) cloud grid across 2 browser/OS combinations in parallel.
+(formerly LambdaTest) cloud grid, orchestrated in parallel across multiple
+browser/OS combinations on the **HyperExecute** cloud grid (see
+[hyperexecute.yaml](hyperexecute.yaml)).
 
 ## Scenarios covered
 
@@ -19,6 +21,8 @@ Python + Playwright + pytest automation of the TestMu AI Selenium Playground
 
 ```
 conftest.py                      # LambdaTest connection fixtures (capability matrix, page fixture)
+hyperexecute.yaml                # HyperExecute job config (matrix, secrets, cache, artifacts)
+.github/workflows/hyperexecute.yml  # Optional: trigger HyperExecute from GitHub Actions
 pytest.ini                       # pytest configuration
 requirements.txt                 # Python dependencies
 .env.example                     # credential template (copy to .env)
@@ -89,12 +93,107 @@ has been closed`), regardless of using the correct `firefox.connect()` call.
 
 To add or change combinations, edit `CAPABILITY_MATRIX`.
 
+## Running the tests on HyperExecute
+
+[hyperexecute.yaml](hyperexecute.yaml) runs the same 3 scenarios on
+LambdaTest's **HyperExecute** cloud grid using Matrix mode, so install,
+dependency resolution, and the actual browser automation all happen on
+HyperExecute's remote VMs instead of your machine.
+
+Matrix:
+
+| `matrix.os` (HyperExecute VM) | `matrix.browser` → LambdaTest capability |
+|---|---|
+| `win`   | `chrome` → `chrome-win10`, `edge` → `edge-win10` |
+| `linux` | `chrome` → `chrome-win10`, `edge` → `edge-win10` |
+
+This spins up **4 parallel VMs** (`win`+`chrome`, `win`+`edge`, `linux`+`chrome`,
+`linux`+`edge`), satisfying "at least 2 different browser/OS combinations run in
+parallel" twice over: 2 different HyperExecute host OSes, each exercising 2
+different LambdaTest browser/OS combinations on the cloud grid.
+
+`matrixEnvPrefix: true` exposes each matrix value as `HE_ENV_<key>` (e.g.
+`HE_ENV_browser`). [conftest.py](conftest.py) reads `HE_ENV_browser` to filter
+`CAPABILITY_MATRIX` down to the single browser that VM/task should exercise;
+if the variable isn't set (a plain local `pytest` run), it falls back to
+running the full matrix, so no behavior changes for local/dev runs.
+
+### 1. Secret Management
+
+`LT_USERNAME` / `LT_ACCESS_KEY` are referenced in `hyperexecute.yaml` as:
+```yaml
+env:
+  LT_USERNAME: ${{.secrets.LT_USERNAME}}
+  LT_ACCESS_KEY: ${{.secrets.LT_ACCESS_KEY}}
+```
+The actual values are never stored in the YAML or committed to git — add them
+once in the HyperExecute Dashboard under **Organization Settings → Secrets →
+Add Secret**, using the exact names `LT_USERNAME` and `LT_ACCESS_KEY`.
+
+### 2. Injecting environment variables
+
+`SIMPLE_FORM_MESSAGE` is injected via the `env:` block and read in
+[tests/test_simple_form_demo.py](tests/test_simple_form_demo.py) via
+`os.environ.get("SIMPLE_FORM_MESSAGE", "Welcome to TestMu AI")` — change the
+value in the YAML (or override it per-run) to change the message typed into
+the Simple Form Demo without touching test code.
+
+### 3. Pre steps and dependency caching
+
+```yaml
+cacheKey: '{{ checksum "requirements.txt" }}'
+cacheDirectories:
+  - .pip-cache
+pre:
+  - python -m pip install --upgrade pip
+  - pip install -r requirements.txt --cache-dir .pip-cache
+  - playwright install --with-deps chromium
+```
+The pip download cache is keyed off a checksum of `requirements.txt`, so
+repeat runs with unchanged dependencies skip re-downloading packages.
+
+### 4. Post steps (optional)
+
+```yaml
+post:
+  - echo "Completed ${matrix.browser} tests on ${matrix.os}"
+```
+
+### 5. Artifacts management
+
+```yaml
+uploadArtefacts:
+  - name: JUnitReports
+    path:
+      - reports/**
+mergeArtifacts: true
+```
+Each task writes a JUnit XML report to `reports/junit-<os>-<browser>.xml`
+(`pytest --junitxml=...`); HyperExecute uploads these and merges all 4 tasks'
+artifacts into a single downloadable archive from the job's dashboard page.
+Per-session video, network, console, and screenshot capture (TestMu AI side)
+remain enabled via `LT:Options` in `utils/lambdatest_capabilities.py`.
+
+### Triggering a run
+
+Locally, with the HyperExecute CLI (see LambdaTest docs for your OS's binary):
+```powershell
+.\hyperexecute.exe --user "$env:LT_USERNAME" --key "$env:LT_ACCESS_KEY" --config hyperexecute.yaml
+```
+
+Optionally via GitHub Actions ([.github/workflows/hyperexecute.yml](.github/workflows/hyperexecute.yml)):
+add `LT_USERNAME` and `LT_ACCESS_KEY` as repository secrets
+(**Settings → Secrets and variables → Actions**), then push to `main` or run
+the workflow manually from the **Actions** tab.
+
 ## Capturing results for submission
 
 After a run, open the TestMu AI Automation Dashboard to find the Test Session
 IDs and confirm video recording, network logs, console logs, and
 per-step screenshots were captured (all enabled via `LT:Options` in
-`utils/lambdatest_capabilities.py`).
+`utils/lambdatest_capabilities.py`). For HyperExecute runs, also open the
+HyperExecute job dashboard to show the 4 parallel tasks and the merged
+artifacts download.
 
 ## Notes
 

@@ -5,7 +5,13 @@ Test Scenario 1:
 3. Enter a message into the "Enter Message" text box.
 4. Click "Get Checked Value".
 5. Validate that the same message is displayed under "Your Message:".
+
+The message is sourced from the `SIMPLE_FORM_MESSAGE` environment variable (falling
+back to a default) so it can be configured/injected from outside the test, e.g. via
+the `env` block in hyperexecute.yaml, without touching the test code.
 """
+import os
+
 from playwright.sync_api import expect
 
 from pages.selenium_playground_page import SeleniumPlaygroundPage
@@ -20,7 +26,7 @@ def test_simple_form_demo_displays_entered_message(page):
     assert "simple-form-demo" in page.url
 
     simple_form = SimpleFormPage(page)
-    message = "Welcome to TestMu AI"
+    message = os.environ.get("SIMPLE_FORM_MESSAGE", "Welcome to TestMu AI")
     simple_form.enter_message(message)
     simple_form.click_get_checked_value()
 

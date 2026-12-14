@@ -5,6 +5,7 @@ fixture values across worker processes, so the browser/OS combinations below are
 executed in parallel on TestMu AI.
 """
 import json
+import os
 import urllib.parse
 from datetime import datetime
 
@@ -17,7 +18,12 @@ from utils.lambdatest_capabilities import build_capabilities
 load_dotenv()
 
 LT_CDP_URL = "wss://cdp.lambdatest.com/playwright"
-BUILD_NAME = f"Playwright 101 - Selenium Playground ({datetime.now().strftime('%Y-%m-%d %H:%M')})"
+_HE_OS_TAG = os.environ.get("HE_ENV_os") or os.environ.get("os")
+_BUILD_SUFFIX = f" [HyperExecute:{_HE_OS_TAG}]" if _HE_OS_TAG else ""
+BUILD_NAME = (
+    f"Playwright 102 - Selenium Playground ({datetime.now().strftime('%Y-%m-%d %H:%M')})"
+    f"{_BUILD_SUFFIX}"
+)
 
 # At least 2 different browser/OS combinations, executed in parallel via pytest-xdist.
 # Both combinations use real, CDP-based browsers (not Playwright's bundled pw-firefox
@@ -28,6 +34,20 @@ CAPABILITY_MATRIX = [
     {"id": "chrome-win10", "browser_name": "Chrome", "platform": "Windows 10"},
     {"id": "edge-win10", "browser_name": "MicrosoftEdge", "platform": "Windows 10"},
 ]
+
+# When running on the HyperExecute cloud grid with the matrix strategy defined in
+# hyperexecute.yaml (matrix.browser: chrome/edge, matrixEnvPrefix: true), each parallel
+# VM/task receives an HE_ENV_browser environment variable naming the single browser it
+# should exercise. This narrows CAPABILITY_MATRIX down to that one browser/OS combination
+# per task, instead of running the full matrix on every task. Falls back to running the
+# full matrix (both browsers) for plain `pytest` runs where the variable isn't set.
+_SELECTED_BROWSER = os.environ.get("HE_ENV_browser") or os.environ.get("browser")
+if _SELECTED_BROWSER:
+    ACTIVE_CAPABILITIES = [
+        c for c in CAPABILITY_MATRIX if c["browser_name"].lower() == _SELECTED_BROWSER.lower()
+    ] or CAPABILITY_MATRIX
+else:
+    ACTIVE_CAPABILITIES = CAPABILITY_MATRIX
 
 # LambdaTest's Playwright CDP endpoint speaks a different wire protocol per remote
 # browser engine, so the client must connect using the matching Playwright browser
@@ -59,7 +79,7 @@ def pytest_addoption(parser):
     )
 
 
-@pytest.fixture(params=CAPABILITY_MATRIX, ids=[c["id"] for c in CAPABILITY_MATRIX])
+@pytest.fixture(params=ACTIVE_CAPABILITIES, ids=[c["id"] for c in ACTIVE_CAPABILITIES])
 def capability(request):
     return request.param
 

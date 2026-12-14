@@ -12,3 +12,9 @@ venv/
 # Playwright / test artifacts
 test-results/
 playwright-report/
+
+# HyperExecute
+hyperexecute
+hyperexecute.exe
+.pip-cache/
+reports/

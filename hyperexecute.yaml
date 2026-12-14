@@ -1,0 +1,98 @@
+---
+# HyperExecute job configuration for the Playwright 102 assignment.
+#
+# Runs the 3 pytest scenarios (tests/test_simple_form_demo.py,
+# tests/test_drag_drop_slider.py, tests/test_input_form_submit.py) in parallel,
+# in Matrix mode, across:
+#   - 2 HyperExecute execution environments: Windows and Linux (`matrix.os`)
+#   - 2 browsers on the TestMu AI (LambdaTest) cloud grid: Chrome and Edge,
+#     both on Windows 10 (`matrix.browser`, consumed by conftest.py)
+# giving 4 parallel VMs / browser-OS combinations in total, comfortably satisfying
+# the "at least 2 different browser/OS combinations" requirement.
+#
+# Trigger with:
+#   ./hyperexecute --user "$LT_USERNAME" --key "$LT_ACCESS_KEY" --config hyperexecute.yaml
+
+version: "0.1"
+
+# ---------------------------------------------------------------------------
+# Matrix strategy: spins up one VM per (os, browser) combination below.
+# ---------------------------------------------------------------------------
+runson: ${matrix.os}
+
+matrix:
+  os: ["win", "linux"]
+  browser: ["chrome", "edge"]
+
+# Expose matrix values as HE_ENV_<key> instead of bare <key> env vars, so they
+# never collide with platform-reserved variables (e.g. Windows already defines
+# a built-in `OS` variable). conftest.py reads HE_ENV_browser to pick the single
+# LambdaTest browser/OS capability that task should exercise.
+matrixEnvPrefix: true
+
+jobLabel: ["playwright-102", "selenium-playground", "${matrix.os}", "${matrix.browser}"]
+
+globalTimeout: 60
+testSuiteTimeout: 45
+testSuiteStep: 20
+
+# ---------------------------------------------------------------------------
+# Injecting Environment Variables
+# ---------------------------------------------------------------------------
+# - LT_USERNAME / LT_ACCESS_KEY are pulled from HyperExecute's encrypted Secrets
+#   Vault at runtime (Dashboard -> Secrets -> Add a Secret), never hardcoded here
+#   or committed to the repo. This is the Secret Management requirement.
+# - SIMPLE_FORM_MESSAGE configures the string typed into the "Enter Message" box
+#   in tests/test_simple_form_demo.py (os.environ.get("SIMPLE_FORM_MESSAGE", ...)),
+#   demonstrating a plain injected environment variable.
+env:
+  LT_USERNAME: ${{.secrets.LT_USERNAME}}
+  LT_ACCESS_KEY: ${{.secrets.LT_ACCESS_KEY}}
+  SIMPLE_FORM_MESSAGE: "Welcome to TestMu AI"
+  PYTHONUNBUFFERED: "1"
+
+# ---------------------------------------------------------------------------
+# Pre Steps and Dependency Caching
+# ---------------------------------------------------------------------------
+# cacheKey/cacheDirectories cache the pip download cache keyed off requirements.txt,
+# so repeat runs skip re-downloading unchanged dependencies.
+cacheKey: '{{ checksum "requirements.txt" }}'
+cacheDirectories:
+  - .pip-cache
+
+runtime:
+  - language: python
+    version: "3.11"
+
+pre:
+  - python -m pip install --upgrade pip
+  - pip install -r requirements.txt --cache-dir .pip-cache
+  - playwright install --with-deps chromium
+
+# ---------------------------------------------------------------------------
+# Test execution (one command per matrix combination)
+# ---------------------------------------------------------------------------
+testSuites:
+  - pytest -v --junitxml=reports/junit-${matrix.os}-${matrix.browser}.xml
+
+# ---------------------------------------------------------------------------
+# Post Steps (optional, run after every task)
+# ---------------------------------------------------------------------------
+post:
+  - echo "Completed ${matrix.browser} tests on ${matrix.os}"
+
+# ---------------------------------------------------------------------------
+# Artifacts Management
+# ---------------------------------------------------------------------------
+# Uploads the JUnit reports (plus any local logs) from every task and merges
+# them into a single downloadable archive from the HyperExecute dashboard.
+# Per-test video, network, console, and screenshot capture is enabled via the
+# LT:Options capabilities in utils/lambdatest_capabilities.py and is available
+# per session on the TestMu AI Automation Dashboard.
+uploadArtefacts:
+  - name: JUnitReports
+    path:
+      - reports/**
+
+mergeArtifacts: true
+stripParentDirectory: true
